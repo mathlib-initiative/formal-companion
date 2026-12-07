@@ -1276,6 +1276,28 @@ test("reading: « and », and P and N, skip to the pages with passages while the
                    [true, false]);
 });
 
+test("focus: a passage button that its own jump disables hands focus to the other one", async () => {
+  const documentRef = fakeDocument(SHELL);
+  const focused = [];
+  for (const id of ["previous-annotated", "next-annotated", "page-number"]) {
+    el(documentRef, id).focus = () => focused.push(id);
+  }
+  const { result } = await start({ documentRef });
+  await turnTo(documentRef, 6);
+  documentRef.activeElement = el(documentRef, "next-annotated");
+  await fire(el(documentRef, "next-annotated"), "click");
+  assert.equal(result.state.currentPage, 7, "page 7 is the last with passages");
+  assert.equal(el(documentRef, "next-annotated").disabled, true);
+  assert.deepEqual(focused, ["previous-annotated"]);
+  // From the keyboard shortcuts the focus is elsewhere, and stays there.
+  documentRef.activeElement = el(documentRef, "zoom-in");
+  await fire(documentRef, "keydown", { key: "p" });
+  assert.equal(result.state.currentPage, 6);
+  await fire(documentRef, "keydown", { key: "n" });
+  assert.equal(result.state.currentPage, 7);
+  assert.deepEqual(focused, ["previous-annotated"]);
+});
+
 test("reading: an open code hover closes, and Escape restores the links and selected passage", async () => {
   const { card, documentRef, named, result } = await versoCard();
   await fire(named("b"), "pointerenter", { pointerType: "mouse" });

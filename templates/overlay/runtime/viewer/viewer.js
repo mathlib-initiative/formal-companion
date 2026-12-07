@@ -2056,12 +2056,18 @@ export async function bootstrapViewer({
     await renderPage(destination);
   }
 
-  /** Turn to the nearest page before (`delta` -1) or after (1) this one that has passages; with none, stay. */
+  /**
+   * Turn to the nearest page before (`delta` -1) or after (1) this one that has passages; with none, stay. When the
+   * button pressed has no such page left beyond the new one it is disabled, and its focus goes to the other button,
+   * or to the page number.
+   */
   async function changeAnnotatedPage(delta) {
     const page = annotatedPage(delta);
-    if (page !== undefined) {
-      await changePage(page);
-    }
+    if (page === undefined) return;
+    const [pressed, other] = delta < 0 ? ["previous-annotated", "next-annotated"] : ["next-annotated", "previous-annotated"];
+    const focused = documentRef.activeElement === ui[pressed];
+    await changePage(page);
+    if (focused && ui[pressed].disabled) focusQuietly(ui[other].disabled ? ui["page-number"] : ui[other]);
   }
 
   async function changeZoom(requested) {
