@@ -43,6 +43,18 @@ release has something to say.
 
 ### Added
 
+- **The overlay viewer goes straight to the pages that have passages.** An overlay with few
+  boxes was read one page turn at a time: the panel named the nearest pages with passages
+  only on a page that had none, and the stepper stopped at a page's last passage. Beside the
+  page controls, `«` and `»`, or the keys P and N, now turn to the nearest page before or
+  after the current one that has a box of any kind, each disabled when there is none; they
+  work in reading mode, where the panel is hidden. The panel names the same two pages on
+  every page. A passage's stepper goes on past the page's last passage to the first of the
+  nearest later page that has one, and back past its first to the last of the nearest
+  earlier one, its label naming that page while its position still counts this page's
+  passages; a proof step's stepper walks its proof only, as before. The shortcut reference
+  and the keys line list P and N, which pause while typing as the other single keys do
+  (`docs/overlay.md` section 4).
 - **Adapter kind `roadmap_locators`: `cf onboard` reads a companion whose attribution is a
   Markdown roadmap.** The convention `cf export roadmap-locators` boxes on a PDF had no
   statement table: pages under `blueprint/roadmap/` name declarations in a `lean:` front

@@ -588,19 +588,46 @@ test("index: a row's mark is the region's swatch, and its name stays on one line
   assert.equal(indexRows(documentRef)[0].children[0].className, "swatch mini partial");
 });
 
-test("index: a page with no passages offers the nearest pages that have some", async () => {
+test("index: every page offers the nearest pages before and after it that have passages", async () => {
   const { documentRef, result } = await start();
-  const pages = [...result.state.index.pages.keys()].sort((a, b) => a - b);
+  assert.deepEqual([...result.state.index.pages.keys()].sort((a, b) => a - b), [2, 3, 5, 6, 7]);
   const jump = el(documentRef, "page-jump");
-  assert.equal(jump.hidden, false);
-  assert.deepEqual(jump.children.map((button) => button.textContent), [`Next passage: p. ${pages[0]} ›`]);
+  const offered = () => (jump.hidden ? [] : jump.children.map((button) => button.textContent));
+  assert.deepEqual(offered(), ["Next passage: p. 2 ›"]);
   await fire(jump.children[0], "click");
-  assert.equal(result.state.currentPage, pages[0]);
-  assert.equal(jump.hidden, true, "a page with passages needs no jump");
-  const after = pages.at(-1) + 1;
-  await turnTo(documentRef, after);
-  assert.equal(result.state.currentPage, after);
-  assert.deepEqual(jump.children.map((button) => button.textContent), [`‹ Previous passage: p. ${pages.at(-1)}`]);
+  assert.equal(result.state.currentPage, 2);
+  assert.equal(el(documentRef, "page-index").hidden, false);
+  assert.deepEqual(offered(), ["Next passage: p. 3 ›"], "a page with passages offers the next one too");
+  await fire(jump.children[0], "click");
+  assert.equal(result.state.currentPage, 3);
+  assert.deepEqual(offered(), ["‹ p. 2", "Next passage: p. 5 ›"]);
+  await turnTo(documentRef, 4);
+  assert.deepEqual(offered(), ["‹ p. 3", "Next passage: p. 5 ›"]);
+  await fire(jump.children[0], "click");
+  assert.equal(result.state.currentPage, 3);
+  await turnTo(documentRef, 7);
+  assert.deepEqual(offered(), ["‹ Previous passage: p. 6"], "the last page with passages has none after it");
+  await turnTo(documentRef, 8);
+  assert.deepEqual(offered(), ["‹ Previous passage: p. 7"]);
+});
+
+test("index: with no passage on any page, no page is offered", async () => {
+  // The one record's region is past the source's twelve pages, so it is dropped.
+  const lone = structuredClone(makeSections(PDF_SHA256)[2][0]);
+  lone.subject[0].location.page = 13;
+  const { documentRef, result } = await start({ sections: { 1: [lone] } });
+  assert.equal(result.state.index.pages.size, 0);
+  for (const page of [1, 6, 12]) {
+    await turnTo(documentRef, page);
+    assert.equal(el(documentRef, "page-jump").hidden, true, `page ${page}`);
+    assert.deepEqual([el(documentRef, "previous-annotated").disabled, el(documentRef, "next-annotated").disabled],
+                     [true, true], `page ${page}`);
+  }
+  for (const key of ["p", "n"]) {
+    await fire(documentRef, "keydown", { key });
+  }
+  await fire(el(documentRef, "previous-annotated"), "click");
+  assert.equal(result.state.currentPage, 12, "neither key nor button turns the page");
 });
 
 // --- the item view ----------------------------------------------------------
@@ -964,11 +991,45 @@ test("item: the strip steps through the page's passages and returns to the page"
   assert.equal(itemTitle(documentRef), "A remark on unions");
   assert.equal(result.state.region.id, "loc:0004");
   assert.equal(el(documentRef, "item-position").textContent, "2 of 2");
-  assert.equal(el(documentRef, "next-item").disabled, true);
+  assert.equal(el(documentRef, "next-item").attributes["aria-label"], "Next passage: p. 3", "the next is on page 3");
   await fire(el(documentRef, "back-to-page"), "click");
   assert.equal(result.state.region, null);
   assert.equal(el(documentRef, "selection").hidden, true);
   assert.equal(el(documentRef, "region-bar").hidden, true);
+});
+
+test("item: past a page's last passage the strip goes on to the next page's first, and back to the last", async () => {
+  const { documentRef, result } = await start();
+  await selectPageRegion(documentRef, result.state, "loc:0001");
+  const [previous, next] = [el(documentRef, "previous-item"), el(documentRef, "next-item")];
+  const strip = () => [el(documentRef, "back-to-page").textContent, el(documentRef, "item-position").textContent,
+                       previous.disabled, previous.attributes["aria-label"], next.disabled, next.attributes["aria-label"]];
+  assert.deepEqual(strip(), ["← Page 2", "1 of 2", true, "Previous passage", false, "Next passage"],
+                   "no page before page 2 has a passage");
+  await fire(next, "click");
+  assert.deepEqual(strip(), ["← Page 2", "2 of 2", false, "Previous passage", false, "Next passage: p. 3"],
+                   "the position is still this page's, and the button says where it goes");
+  assert.equal(next.title, "Next passage: p. 3");
+  await fire(next, "click");
+  assert.equal(result.state.currentPage, 3);
+  assert.equal(itemTitle(documentRef), "Definition 2.1");
+  assert.equal(result.state.region.id, "loc:0002");
+  assert.equal(el(documentRef, "selection").hidden, false, "no page index between the two");
+  assert.equal(el(documentRef, "page-number").value, "3");
+  assert.equal(polygonOf(documentRef, "loc:0002").attributes["aria-pressed"], "true");
+  assert.deepEqual(strip(), ["← Page 3", "1 of 1", false, "Previous passage: p. 2", false, "Next passage: p. 5"]);
+  await fire(previous, "click");
+  assert.deepEqual([result.state.currentPage, itemTitle(documentRef)], [2, "A remark on unions"],
+                   "back to the last passage of page 2");
+  assert.equal(el(documentRef, "item-position").textContent, "2 of 2");
+  assert.equal(previous.title, "", "a step within the page says nothing more");
+  for (const [page, title] of [[3, "Definition 2.1"], [5, "Exercise 3.1"], [6, "Lemma 6.1"],
+                               [7, "Remark 7.1 and equation (7)"], [7, "Equation 7"]]) {
+    await fire(next, "click");
+    assert.deepEqual([result.state.currentPage, itemTitle(documentRef)], [page, title]);
+  }
+  assert.deepEqual(strip(), ["← Page 7", "2 of 2", false, "Previous passage", true, "Next passage"],
+                   "the last passage of the last page with any ends the walk");
 });
 
 test("item: past twenty cards a filter narrows both lists, and the related rows page by 25", async () => {
@@ -1038,7 +1099,8 @@ test("focus: leaving the item view puts focus on the row of the item that was op
   assert.deepEqual(focused.splice(0), ["item-label"], "opening a row moves focus to the item's heading");
   await fire(el(documentRef, "back-to-page"), "click");
   assert.deepEqual(focused.splice(0), [`BUTTON:${result.state.index.pages.get(2)[1].itemIds[0]}`]);
-  await selectPageRegion(documentRef, result.state, "loc:0001");
+  // Page 7 is the last with passages, so its last passage leads nowhere.
+  await selectPageRegion(documentRef, result.state, "loc:0005");
   await fire(el(documentRef, "next-item"), "click");
   assert.equal(el(documentRef, "next-item").disabled, true);
   assert.deepEqual(focused.splice(0), ["previous-item"], "a stepper button that turns disabled hands focus on");
@@ -1061,6 +1123,43 @@ test("navigation: the buttons and the page input move, and clear the selection",
   await fire(input, "change");
   assert.equal(result.state.currentPage, 12, "the page is clamped to the document");
   assert.equal(el(documentRef, "next-page").disabled, true);
+});
+
+test("navigation: « and », and P and N, go to the nearest pages with passages and stop at the ends", async () => {
+  const { documentRef, result } = await start();
+  const [previous, next] = [el(documentRef, "previous-annotated"), el(documentRef, "next-annotated")];
+  const disabled = () => [previous.disabled, next.disabled];
+  assert.deepEqual(disabled(), [true, false], "nothing before page 1");
+  await fire(next, "click");
+  assert.equal(result.state.currentPage, 2);
+  assert.deepEqual(disabled(), [true, false], "nor before page 2, the first with passages");
+  await selectPageRegion(documentRef, result.state, "loc:0001");
+  await fire(documentRef, "keydown", { key: "p" });
+  assert.deepEqual([result.state.currentPage, result.state.region?.id], [2, "loc:0001"],
+                   "with no page to go to, P leaves the page and its passage alone");
+  await fire(documentRef, "keydown", { key: "n" });
+  assert.equal(result.state.currentPage, 3);
+  assert.equal(result.state.region, null, "a turn clears the selection, as any page turn does");
+  await fire(documentRef, "keydown", { key: "N", shiftKey: true });
+  assert.equal(result.state.currentPage, 5, "page 4 has none");
+  await fire(next, "click");
+  await fire(next, "click");
+  assert.equal(result.state.currentPage, 7);
+  assert.deepEqual(disabled(), [false, true], "nothing after page 7, the last with passages");
+  await fire(documentRef, "keydown", { key: "n" });
+  assert.equal(result.state.currentPage, 7);
+  await turnTo(documentRef, 12);
+  assert.deepEqual(disabled(), [false, true]);
+  await fire(previous, "click");
+  assert.equal(result.state.currentPage, 7);
+  await fire(documentRef, "keydown", { key: "p" });
+  assert.equal(result.state.currentPage, 6);
+  assert.deepEqual(disabled(), [false, false]);
+  const short = await start({ pdfjs: fakePdfjs({ numPages: 6 }) });
+  await turnTo(short.documentRef, 6);
+  assert.equal(el(short.documentRef, "next-annotated").disabled, true, "a passage past the PDF's last page is not offered");
+  assert.deepEqual(el(short.documentRef, "page-jump").children.map((button) => button.textContent),
+                   ["‹ Previous passage: p. 5"]);
 });
 
 test("navigation: the page is remembered under the configured storage key", async () => {
@@ -1156,6 +1255,27 @@ test("reading: page, zoom and rotation controls work while annotations stay hidd
   assert.equal(el(documentRef, "overlay").attributes.hidden, undefined);
 });
 
+test("reading: « and », and P and N, skip to the pages with passages while the panel is hidden", async () => {
+  const { documentRef, result } = await start();
+  await fire(documentRef, "keydown", { key: "l" });
+  assert.equal(result.state.readingMode, true);
+  await fire(documentRef, "keydown", { key: "n" });
+  assert.equal(result.state.currentPage, 2);
+  await fire(el(documentRef, "next-annotated"), "click");
+  assert.equal(result.state.currentPage, 3);
+  await fire(el(documentRef, "next-annotated"), "click");
+  assert.equal(result.state.currentPage, 5);
+  await fire(documentRef, "keydown", { key: "p" });
+  await fire(el(documentRef, "previous-annotated"), "click");
+  assert.equal(result.state.currentPage, 2);
+  assert.equal(result.state.readingMode, true, "reading mode stays on");
+  assert.equal(el(documentRef, "details").hidden, true);
+  assert.equal(el(documentRef, "overlay").attributes.hidden, "");
+  assert.equal(el(documentRef, "region-bar").hidden, true);
+  assert.deepEqual([el(documentRef, "previous-annotated").disabled, el(documentRef, "next-annotated").disabled],
+                   [true, false]);
+});
+
 test("reading: an open code hover closes, and Escape restores the links and selected passage", async () => {
   const { card, documentRef, named, result } = await versoCard();
   await fire(named("b"), "pointerenter", { pointerType: "mouse" });
@@ -1211,8 +1331,9 @@ test("keyboard: every shortcut a button advertises does what the button does", a
     .filter(([id, keys]) => id && keys && !keys.includes("Meta+"));
   assert.deepEqual(advertised.map(([id, , shown]) => [id, shown]),
                    [["toggle-reading", "L"], ["toggle-shortcuts", "?"],
-                    ["previous-page", "←"], ["next-page", "→"], ["zoom-out", "−"], ["zoom-in", "+"],
-                    ["rotate-right", "R"]], "each toolbar button names its key in its tooltip");
+                    ["previous-page", "←"], ["next-page", "→"], ["previous-annotated", "P"], ["next-annotated", "N"],
+                    ["zoom-out", "−"], ["zoom-in", "+"], ["rotate-right", "R"]],
+                   "each toolbar button names its key in its tooltip");
   const snapshot = ({ state, ui }) => [state.currentPage, state.zoom, state.rotation,
     state.readingMode, ui["shortcut-help"].hidden];
   for (const [id, keys] of advertised) {
@@ -1271,6 +1392,25 @@ test("keyboard: L and ? leave typing, browser shortcuts and composition alone", 
   }
   assert.equal(result.state.readingMode, false);
   assert.equal(el(documentRef, "shortcut-help").hidden, true);
+});
+
+test("keyboard: P and N leave typing in the page number, browser shortcuts and composition alone", async () => {
+  // Page 4 has pages with passages on both sides, so either key would turn it.
+  const { documentRef, result } = await start({ locationRef: { hash: "#page=4" } });
+  const input = el(documentRef, "page-number");
+  input.tagName = "INPUT";
+  for (const key of ["p", "n", "P", "N"]) {
+    await fire(documentRef, "keydown", { key, shiftKey: key !== key.toLowerCase(), target: input });
+    for (const modifier of ["ctrlKey", "metaKey", "altKey", "isComposing", "defaultPrevented"]) {
+      await fire(documentRef, "keydown", { key, [modifier]: true });
+    }
+    for (const target of [{ tagName: "TEXTAREA" }, { tagName: "SELECT" }, { tagName: "SPAN", isContentEditable: true }]) {
+      await fire(documentRef, "keydown", { key, target });
+    }
+  }
+  assert.equal(result.state.currentPage, 4);
+  await fire(documentRef, "keydown", { key: "n", target: el(documentRef, "page-scroller") });
+  assert.equal(result.state.currentPage, 5, "out of the input, N turns the page");
 });
 
 test("keyboard help: toggles by key and button, restores focus, and Escape closes only help", async () => {
@@ -2188,6 +2328,28 @@ test("steps: the stepper walks the proof, turning the page, and the head leads b
   assert.equal(el(documentRef, "next-item").attributes["aria-label"], "Next passage");
   await fire(el(documentRef, "next-item"), "click");
   assert.equal(result.state.selected.id, "remark");
+});
+
+test("steps: the passage stepper passes over a page that holds only steps, and a proof's last step ends its walk", async () => {
+  const { documentRef, result } = await start(PROOF_FULL);
+  await turnTo(documentRef, 9);
+  await fire(indexRows(documentRef)[1], "click");
+  assert.equal(result.state.selected.id, "remark");
+  assert.equal(el(documentRef, "next-item").attributes["aria-label"], "Next passage: p. 11",
+               "page 10 holds steps of the theorem on page 9, and no passage of its own");
+  await fire(el(documentRef, "next-item"), "click");
+  assert.deepEqual([result.state.currentPage, result.state.selected.id], [11, "item:gap"]);
+  assert.equal(el(documentRef, "previous-item").attributes["aria-label"], "Previous passage: p. 9");
+  await fire(el(documentRef, "previous-item"), "click");
+  assert.deepEqual([result.state.currentPage, result.state.selected.id], [9, "remark"]);
+  await fire(documentRef, "keydown", { key: "n" });
+  assert.equal(result.state.currentPage, 10, "N goes to a page with steps only, as to any page with boxes");
+  await openStep(documentRef, "d");
+  assert.deepEqual([el(documentRef, "item-position").textContent, el(documentRef, "next-item").disabled,
+                    el(documentRef, "next-item").attributes["aria-label"], el(documentRef, "next-item").title],
+                   ["4 of 4", true, "Next step", ""], "the last step does not go on to page 11");
+  await fire(el(documentRef, "next-item"), "click");
+  assert.deepEqual([result.state.currentPage, result.state.selected.id], [10, "d"]);
 });
 
 test("steps: a click on a step's box opens the step, and the way back lands on its row", async () => {
