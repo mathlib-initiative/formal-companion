@@ -189,6 +189,17 @@ links**, **L**, or Escape, restores the annotations and panel without reloading 
 PDF or clearing the selected passage. Reading mode lasts for the current
 visit, including page turns, and starts off on a fresh load.
 
+Beside the page controls, **«** and **»** (or **P** and **N**) turn to the
+nearest page before or after the current one that has a box of any kind,
+skipping the pages between; each is disabled when there is none, and both work
+in reading mode, where the panel is hidden. With nothing selected, the panel
+offers the same two pages, by number, on every page. A passage's stepper walks
+the page's passages and then goes on, past the last to the first passage of the
+nearest later page that has one, and past the first to the last of the nearest
+earlier one; its label names that page, and its position still counts this
+page's passages. It passes over a page whose only boxes are steps of an item on
+another page. A proof step's stepper walks its proof only.
+
 The small **?** button in the top bar, or the **?** key, opens the keyboard
 shortcut reference. It also lists search navigation and the keys available
 when a Lean token or the panel divider has focus. Escape closes help first;
@@ -302,8 +313,8 @@ From the records alone it builds:
   section's cards;
 - the regions on a page are in reading order (top, then left), whatever
   order the files came in; with nothing selected the panel lists the page's
-  items in that order, with how many a key declaration states, and a page
-  with none points to the nearest pages that have some.
+  items in that order, with how many a key declaration states, and points to
+  the nearest pages before and after it that have some.
 
 A region it cannot place is dropped with a notice, never guessed at; a record
 with no region left adds nothing. The viewer inserts ordinary strings through
